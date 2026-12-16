@@ -1,0 +1,39 @@
+name: PR Artifacts
+
+on:
+    pull_request:
+
+permissions:
+    contents: read
+    pull-requests: write
+
+jobs:
+    rust-build-report:
+        # フォークからのPRではGITHUB_TOKENに書き込み権限がなく公開できないため、同じリポジトリのPRに限定する
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                  persist-credentials: false
+
+            - name: Build and run Rust files
+              env:
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+                  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              run: bash .github/scripts/rust-build-report.sh report
+
+            # ビルドに失敗した場合も結果をPRで確認できるように、キャンセル時以外は公開する
+            - name: Publish reports as pull request artifacts
+              if: ${{ !cancelled() }}
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ENDPOINT: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/artifacts
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+              run: |
+                  gh api --method PUT "$ENDPOINT/rust-build-report" \
+                      -f type=generic -f commit_oid="$HEAD_SHA" -F body=@report/rust-build-report.md
+                  gh api --method PUT "$ENDPOINT/rust-build-dashboard" \
+                      -f type=embedded_html -f commit_oid="$HEAD_SHA" -F body=@report/rust-build-report.html
